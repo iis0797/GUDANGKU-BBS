@@ -27,8 +27,26 @@ final class GudangService {
         $params=[$kode,$nama,(int)($x['kategori_id']??0),(int)($x['satuan_id']??0),$stok,$safety];
         try{
             if($id===null){$q=$this->pdo->prepare('INSERT INTO bahan_baku(kode_bahan,nama_bahan,kategori_id,satuan_id,stok,safety_stock) VALUES (?,?,?,?,?,?)');$q->execute($params);$id=(int)$this->pdo->lastInsertId();}
-            else{$chk=$this->pdo->prepare('SELECT id FROM bahan_baku WHERE id=?');$chk->execute([$id]);if(!$chk->fetch())throw new ApiError(404,'BAHAN_NOT_FOUND','Bahan tidak ditemukan');$q=$this->pdo->prepare('UPDATE bahan_baku SET kode_bahan=?,nama_bahan=?,kategori_id=?,satuan_id=?,stok=?,safety_stock=? WHERE id=?');$q->execute([...$params,$id]);}
-        }catch(PDOException $ex){if($ex->getCode()==='23000')throw new ApiError(409,'DATA_CONFLICT','Kode bahan sudah digunakan atau kategori/satuan tidak valid');throw $ex;}
+            else{
+                // Jangan menimpa stok yang telah berubah sejak form edit dibuka.
+                $expected=filter_var($x['expected_stok']??null,FILTER_VALIDATE_INT);
+                if($expected===false||$expected===null||$expected<0)
+                    throw new ApiError(422,'EXPECTED_STOCK_REQUIRED','Buka ulang form edit untuk mendapatkan stok terkini.');
+                $this->pdo->beginTransaction();
+                $chk=$this->pdo->prepare('SELECT stok FROM bahan_baku WHERE id=? FOR UPDATE');
+                $chk->execute([$id]);$row=$chk->fetch();$chk->closeCursor();
+                if(!$row)throw new ApiError(404,'BAHAN_NOT_FOUND','Bahan tidak ditemukan');
+                if((int)$row['stok']!==$expected)
+                    throw new ApiError(409,'STOK_BERUBAH','Stok sudah berubah. Buka ulang form edit dan periksa stok terkini.');
+                $q=$this->pdo->prepare('UPDATE bahan_baku SET kode_bahan=?,nama_bahan=?,kategori_id=?,satuan_id=?,stok=?,safety_stock=? WHERE id=?');
+                $q->execute([...$params,$id]);
+                $this->pdo->commit();
+            }
+        }catch(Throwable $ex){
+            if($this->pdo->inTransaction())$this->pdo->rollBack();
+            if($ex instanceof PDOException&&$ex->getCode()==='23000')throw new ApiError(409,'DATA_CONFLICT','Kode bahan sudah digunakan atau kategori/satuan tidak valid');
+            throw $ex;
+        }
         return ['data'=>['id'=>$id]];
     }
     public function outbound(array $x): array {
