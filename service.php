@@ -24,6 +24,11 @@ final class GudangService {
         $kode=trim((string)($x['kode_bahan']??''));$nama=trim((string)($x['nama_bahan']??''));
         $stok=filter_var($x['stok']??null,FILTER_VALIDATE_INT);$safety=filter_var($x['safety_stock']??null,FILTER_VALIDATE_INT);
         if($kode===''||$nama===''||$stok===false||$safety===false||$stok<0||$safety<0||$stok===null||$safety===null)throw new ApiError(422,'INVALID_BAHAN','Lengkapi data dan stok nonnegatif.');
+        // Validasi ukuran sesuai skema database sebelum INSERT atau UPDATE.
+        if(preg_match('/\A.{1,30}\z/us',$kode)!==1)
+            throw new ApiError(422,'INVALID_BAHAN','Kode bahan maksimal 30 karakter.');
+        if(preg_match('/\A.{1,120}\z/us',$nama)!==1)
+            throw new ApiError(422,'INVALID_BAHAN','Nama bahan maksimal 120 karakter.');
         $params=[$kode,$nama,(int)($x['kategori_id']??0),(int)($x['satuan_id']??0),$stok,$safety];
         try{
             if($id===null){$q=$this->pdo->prepare('INSERT INTO bahan_baku(kode_bahan,nama_bahan,kategori_id,satuan_id,stok,safety_stock) VALUES (?,?,?,?,?,?)');$q->execute($params);$id=(int)$this->pdo->lastInsertId();}
